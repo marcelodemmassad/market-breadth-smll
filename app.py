@@ -54,9 +54,9 @@ TICKERS = [
 BENCHMARK_TICKER = 'SMAL11.SA'
 BENCHMARK_LABEL  = 'SMAL11'
 
-# ── Carregamento de dados (cache de 1h) ───────────────────────────────────────
+# ── Carregamento + cálculo em uma única função cacheada ──────────────────────
 @st.cache_data(ttl=3600, show_spinner=False)
-def load_data(start, tickers):
+def load_and_calc(start, tickers):
     syms = [t + '.SA' for t in tickers]
 
     # Preços históricos dos ativos
@@ -69,13 +69,7 @@ def load_data(start, tickers):
     bench = bench_raw['Close'].squeeze().ffill().bfill()
     bench.name = BENCHMARK_LABEL
 
-    return closes, bench
-
-@st.cache_data(ttl=3600, show_spinner=False)
-def calc_breadth(closes_json, start):
-    closes = pd.read_json(closes_json)
-    closes.index = pd.to_datetime(closes.index)
-
+    # Market Breadth
     def pct_above(df, window):
         mm    = df.rolling(window).mean()
         above = (df > mm).sum(axis=1)
@@ -94,6 +88,8 @@ def calc_breadth(closes_json, start):
 
     start_idx = pct200.first_valid_index()
     return (
+        closes,
+        bench,
         pct20[start_idx:], pct50[start_idx:], pct200[start_idx:],
         adv[start_idx:], decl[start_idx:], unch[start_idx:]
     )
@@ -104,9 +100,8 @@ if btn_refresh:
 
 with st.spinner("⏳ Baixando dados... (pode levar 1-2 minutos na primeira vez)"):
     try:
-        closes, bench = load_data(str(start_date), TICKERS)
-        pct20, pct50, pct200, adv, decl, unch = calc_breadth(
-            closes.to_json(), str(start_date)
+        closes, bench, pct20, pct50, pct200, adv, decl, unch = load_and_calc(
+            str(start_date), TICKERS
         )
     except Exception as e:
         st.error(f"Erro ao carregar dados: {e}")
